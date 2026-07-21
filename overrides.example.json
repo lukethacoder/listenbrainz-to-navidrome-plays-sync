@@ -1,0 +1,27 @@
+[
+  {
+    "_comment": "Pin a clean/instrumental listen to a specific file by its Navidrome media_file_id. Find the id with: --find \"song title\"",
+    "match": { "artist": "Artist Name", "track": "Song Title (Instrumental)" },
+    "target": { "media_file_id": "a1b2c3d4e5f6..." }
+  },
+  {
+    "_comment": "Pin by MusicBrainz recording MBID (matched against media_file.mbz_recording_id). Use when your library is MBID-tagged.",
+    "match": { "artist": "Artist Name", "track": "Song Title (Clean)" },
+    "target": { "mbid": "b1a2c3d4-0000-0000-0000-000000000000" }
+  },
+  {
+    "_comment": "Pin by target metadata. Must resolve to exactly one file; add album to disambiguate duplicates.",
+    "match": { "artist": "Artist Name", "track": "Song Title" },
+    "target": { "artist": "Artist Name", "track": "Song Title", "album": "The Correct Album" }
+  },
+  {
+    "_comment": "Select the source listen by its ListenBrainz recording MBID instead of artist+track.",
+    "match": { "mbid": "f0000000-1111-2222-3333-444444444444" },
+    "target": { "media_file_id": "aabbccddeeff..." }
+  },
+  {
+    "_comment": "Block a track from ever matching (stop a wrong auto-match). Nothing is written for it.",
+    "match": { "artist": "Artist Name", "track": "Some Live Bootleg" },
+    "target": { "skip": true }
+  }
+]

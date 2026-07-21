@@ -1,0 +1,12 @@
+.env*
+!.env.example
+
+*.exe
+/lb2nd
+debug.log
+
+/data/*
+!/data/.gitkeep
+
+/listenbrainz/*
+!/listenbrainz/.gitkeep
