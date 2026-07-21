@@ -20,6 +20,7 @@ func TestIsTransient(t *testing.T) {
 		want bool
 	}{
 		{"url error (dropped connection)", &url.Error{Op: "Get", Err: errors.New("EOF")}, true},
+		{"unexpected EOF (server dropped mid-response)", &url.Error{Op: "Get", Err: io.ErrUnexpectedEOF}, true},
 		{"net timeout", timeoutErr{}, true},
 		{"plain error", errors.New("HTTP 400: bad request"), false},
 	}

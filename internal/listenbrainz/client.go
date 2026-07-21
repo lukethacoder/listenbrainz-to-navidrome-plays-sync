@@ -36,10 +36,22 @@ type Client struct {
 // token is optional — listens are public — but authenticated requests get
 // relaxed rate limits.
 func NewClient(username, token string) *Client {
+	// Keep-alives are disabled deliberately. A backfill issues one large page
+	// (~1 MB) at a time with rate-limit/backoff pauses in between, so pooled
+	// connections routinely go idle long enough for the server to drop them.
+	// Go then reuses the dead connection and fails with "unexpected EOF".
+	// A fresh connection per page sidesteps this entirely; the extra TCP/TLS
+	// handshake is negligible next to the response size and inter-page delays.
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.DisableKeepAlives = true
+
 	return &Client{
 		username: username,
 		token:    token,
-		http:     &http.Client{Timeout: 60 * time.Second},
+		http: &http.Client{
+			Timeout:   60 * time.Second,
+			Transport: transport,
+		},
 	}
 }
 
