@@ -1,6 +1,9 @@
 package listenbrainz
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Listen is a single track play record from ListenBrainz.
 type Listen struct {
@@ -10,6 +13,8 @@ type Listen struct {
 	Timestamp     time.Time `json:"timestamp"`
 	RecordingMBID string    `json:"recording_mbid,omitempty"`
 	DurationMs    int       `json:"duration_ms,omitempty"`
+	// Raw preserves the complete server record; legacy caches omit this field.
+	Raw json.RawMessage `json:"raw,omitempty"`
 }
 
 // MonthFile is the on-disk cache for one calendar month of listens.

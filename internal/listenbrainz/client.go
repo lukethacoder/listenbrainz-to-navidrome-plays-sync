@@ -59,7 +59,7 @@ func NewClient(username, token string) *Client {
 
 type apiListensResponse struct {
 	Payload struct {
-		Listens []apiListen `json:"listens"`
+		Listens []json.RawMessage `json:"listens"`
 	} `json:"payload"`
 }
 
@@ -188,9 +188,13 @@ func (c *Client) getListensOnce(ctx context.Context, maxTs int64) ([]Listen, tim
 	}
 
 	var listens []Listen
-	for _, l := range result.Payload.Listens {
+	for _, raw := range result.Payload.Listens {
+		var l apiListen
+		if err := json.Unmarshal(raw, &l); err != nil {
+			return nil, 0, fmt.Errorf("decoding listen: %w", err)
+		}
 		if l.ListenedAt <= 0 || l.TrackMetadata.TrackName == "" {
-			continue
+			return nil, 0, fmt.Errorf("invalid listen: missing timestamp or title")
 		}
 		mbid := l.TrackMetadata.AdditionalInfo.RecordingMBID
 		if mbid == "" {
@@ -207,6 +211,7 @@ func (c *Client) getListensOnce(ctx context.Context, maxTs int64) ([]Listen, tim
 			Timestamp:     time.Unix(l.ListenedAt, 0).UTC(),
 			RecordingMBID: strings.ToLower(mbid),
 			DurationMs:    durationMs,
+			Raw:           raw,
 		})
 	}
 	return listens, 0, nil

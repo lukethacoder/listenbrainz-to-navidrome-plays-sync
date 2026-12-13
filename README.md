@@ -79,6 +79,15 @@ Other flags:
 --debug                      # write debug logs to ./debug.log
 ```
 
+## Read-only ListenBrainz duplicate investigation
+
+Run `go run ./cmd/lb-dedupe` separately to discover small cache-based samples,
+fetch full fresh metadata and save a new calibration JSON plan. It never deletes
+listens, changes monthly caches, or runs as part of Navidrome sync.
+All candidates remain review-only or blocked; deletion recommendations are empty.
+See [calibration usage and initial findings](docs/dedupe-calibration.md) for flags,
+evidence, safety limitations and the deferred destructive milestone.
+
 ## Track matching
 
 Tracks are matched against `navidrome.db` using:
