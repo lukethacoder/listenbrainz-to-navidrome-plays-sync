@@ -27,9 +27,22 @@ const (
 
 // Client calls the ListenBrainz REST API.
 type Client struct {
-	username string
-	token    string
-	http     *http.Client
+	username        string
+	token           string
+	http            *http.Client
+	preserveInvalid bool
+}
+
+// NewEvidenceClient retains malformed listen records instead of skipping them,
+// so analysis can persist the page and explicitly reject its completeness.
+// An optional HTTP client supports controlled-response workflow tests.
+func NewEvidenceClient(username, token string, httpClient *http.Client) *Client {
+	c := NewClient(username, token)
+	c.preserveInvalid = true
+	if httpClient != nil {
+		c.http = httpClient
+	}
+	return c
 }
 
 // NewClient creates a ListenBrainz API client.
@@ -191,10 +204,17 @@ func (c *Client) getListensOnce(ctx context.Context, maxTs int64) ([]Listen, tim
 	for _, raw := range result.Payload.Listens {
 		var l apiListen
 		if err := json.Unmarshal(raw, &l); err != nil {
+			if c.preserveInvalid {
+				listens = append(listens, Listen{Raw: raw})
+				continue
+			}
 			return nil, 0, fmt.Errorf("decoding listen: %w", err)
 		}
 		if l.ListenedAt <= 0 || l.TrackMetadata.TrackName == "" {
-			return nil, 0, fmt.Errorf("invalid listen: missing timestamp or title")
+			if c.preserveInvalid {
+				listens = append(listens, Listen{Raw: raw})
+			}
+			continue
 		}
 		mbid := l.TrackMetadata.AdditionalInfo.RecordingMBID
 		if mbid == "" {

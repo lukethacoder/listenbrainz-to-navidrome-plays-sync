@@ -2,6 +2,7 @@
 package dedupe
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -129,7 +130,7 @@ func Analyze(ctx context.Context, src listenbrainz.ListenSource, opts Options) e
 func acquire(ctx context.Context, src listenbrainz.ListenSource, sample Sample, budget int) (Acquisition, error) {
 	a := Acquisition{Sample: sample, FetchedAt: time.Now().UTC(), Records: []listenbrainz.Listen{}}
 	cursor := sample.End
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	for n := 0; n < budget; n++ {
 		page, err := src.GetListens(ctx, cursor)
 		if err != nil {
@@ -147,29 +148,31 @@ func acquire(ctx context.Context, src listenbrainz.ListenSource, sample Sample, 
 			return a, nil
 		}
 		oldest := cursor
-		pageKeys := map[string]bool{}
+		pageKeys := map[string]int{}
 		for _, l := range page {
 			ts := l.Timestamp.Unix()
-			if ts <= 0 || ts >= cursor || ts > oldest || len(l.Raw) == 0 {
+			if ts <= 0 || ts >= cursor || ts > oldest || l.Track == "" || len(l.Raw) == 0 {
 				a.Problem = "invalid, unsorted or reduced response; cannot establish completeness"
 				return a, nil
 			}
 			oldest = ts
 			// Canonical full-record equality, never artist/title or timestamp alone.
 			var value any
-			if err := json.Unmarshal(l.Raw, &value); err != nil {
+			decoder := json.NewDecoder(bytes.NewReader(l.Raw))
+			decoder.UseNumber()
+			if err := decoder.Decode(&value); err != nil {
 				a.Problem = "invalid raw evidence"
 				return a, nil
 			}
 			canonical, _ := json.Marshal(value)
 			key := string(canonical)
-			if ts >= sample.Start && !seen[key] {
+			pageKeys[key]++
+			if ts >= sample.Start && pageKeys[key] > seen[key] {
 				a.Records = append(a.Records, l)
 			}
-			pageKeys[key] = true
 		}
-		for key := range pageKeys {
-			seen[key] = true
+		for key, count := range pageKeys {
+			seen[key] = max(seen[key], count)
 		}
 		if oldest < sample.Start {
 			a.Complete = true
@@ -189,7 +192,7 @@ func acquire(ctx context.Context, src listenbrainz.ListenSource, sample Sample, 
 	return a, nil
 }
 
-func equal(a, b listenbrainz.Listen) bool {
+func sameCandidateIdentity(a, b listenbrainz.Listen) bool {
 	return (norm(a.Artist) != "" && norm(a.Track) != "" && norm(a.Artist) == norm(b.Artist) && norm(a.Track) == norm(b.Track)) ||
 		(a.RecordingMBID != "" && strings.EqualFold(a.RecordingMBID, b.RecordingMBID))
 }
@@ -210,7 +213,7 @@ func classify(p *Plan, sample int) {
 			x := indices[k]
 			for j := range a.Records {
 				delta := a.Records[j].Timestamp.Unix() - a.Records[x].Timestamp.Unix()
-				if !used[j] && delta >= -p.WindowSeconds && delta <= p.WindowSeconds && equal(a.Records[x], a.Records[j]) {
+				if !used[j] && delta >= -p.WindowSeconds && delta <= p.WindowSeconds && sameCandidateIdentity(a.Records[x], a.Records[j]) {
 					used[j] = true
 					indices = append(indices, j)
 				}

@@ -68,7 +68,7 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	fmt.Println("Read-only calibration: no deletion requests, no monthly cache changes.")
-	analysisErr := dedupe.Analyze(ctx, listenbrainz.NewClient(cfg.ListenBrainzUsername, cfg.ListenBrainzToken), opts)
+	analysisErr := dedupe.Analyze(ctx, listenbrainz.NewEvidenceClient(cfg.ListenBrainzUsername, cfg.ListenBrainzToken, nil), opts)
 	if analysisErr != nil {
 		return fmt.Errorf("analysis failed (any partial evidence is at %s): %w", *output, analysisErr)
 	}

@@ -4,14 +4,58 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/lukethacoder/listenbrainz-to-navidrome-plays-sync/internal/dedupe"
 	"github.com/lukethacoder/listenbrainz-to-navidrome-plays-sync/internal/listenbrainz"
 )
+
+type transportFunc func(*http.Request) (*http.Response, error)
+
+func (f transportFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestHTTPAnalysisRetainsMalformedPageAndUnknownMetadata(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plan.json")
+	calls := 0
+	transport := transportFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Method != http.MethodGet || r.URL.Query().Get("max_ts") != "800" {
+			t.Fatalf("unexpected remote request: %s %s", r.Method, r.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(
+			`{"payload":{"listens":[
+			{"listened_at":350,"recording_msid":"a","unknown_server_field":{"retain":true},"track_metadata":{"artist_name":"Artist","track_name":"Song","additional_info":{"music_service":"claimed-service","custom_field":42}}},
+			{"listened_at":300,"recording_msid":"b","track_metadata":{"artist_name":"Artist"}},
+			{"listened_at":50,"track_metadata":{"artist_name":"Other","track_name":"Track"}}]}}`,
+		))}, nil
+	})
+	client := listenbrainz.NewEvidenceClient("user", "secret-test-token", &http.Client{Transport: transport})
+	err := dedupe.Analyze(context.Background(), client, dedupe.Options{
+		Account: "user", WindowSeconds: 120, MaxPages: 3, Output: path, Samples: []dedupe.Sample{{Start: 100, End: 800}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bits, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p dedupe.Plan
+	if err := json.Unmarshal(bits, &p); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || p.Samples[0].Complete || p.Samples[0].Problem == "" || len(p.Samples[0].Pages[0]) != 3 ||
+		!strings.Contains(string(bits), `"unknown_server_field"`) || !strings.Contains(string(bits), `"custom_field"`) ||
+		strings.Contains(string(bits), "secret-test-token") || len(p.Recommended) != 0 {
+		t.Fatal("HTTP evidence lost, unsafe coverage claimed, or secret persisted")
+	}
+}
 
 type source struct {
 	pages   [][]listenbrainz.Listen
@@ -110,6 +154,53 @@ func TestIdenticalRecordsWithinOnePageRemainVisible(t *testing.T) {
 	json.Unmarshal(bits, &p)
 	if len(p.Samples[0].Records) != 2 || len(p.Blocked) != 1 {
 		t.Fatal("same-page multiplicity was lost")
+	}
+}
+
+func TestOverlapPreservesMaximumObservedMultiplicity(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plan.json")
+	a, b := listen(350, "Song", "id"), listen(300, "Song", "id")
+	s := &source{pages: [][]listenbrainz.Listen{{a, b}, {b, b, listen(50, "Other", "")}}}
+	if err := dedupe.Analyze(context.Background(), s, dedupe.Options{
+		Account: "user", WindowSeconds: 120, MaxPages: 3, Output: path, Samples: []dedupe.Sample{{Start: 100, End: 600}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bits, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p dedupe.Plan
+	if err := json.Unmarshal(bits, &p); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Samples[0].Complete || len(p.Samples[0].Records) != 3 || len(p.Blocked) != 1 || len(p.ReviewOnly) != 0 {
+		t.Fatal("overlap hid a third record and its ambiguity")
+	}
+}
+
+func TestOverlapDoesNotRoundDistinctNumericEvidence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plan.json")
+	a, b := listen(350, "Song", "id"), listen(300, "Song", "id")
+	c := b
+	b.Raw = json.RawMessage(strings.TrimSuffix(string(b.Raw), "}") + `,"large_id":9007199254740992}`)
+	c.Raw = json.RawMessage(strings.TrimSuffix(string(c.Raw), "}") + `,"large_id":9007199254740993}`)
+	s := &source{pages: [][]listenbrainz.Listen{{a, b}, {c, listen(50, "Other", "")}}}
+	if err := dedupe.Analyze(context.Background(), s, dedupe.Options{
+		Account: "user", WindowSeconds: 120, MaxPages: 3, Output: path, Samples: []dedupe.Sample{{Start: 100, End: 600}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bits, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p dedupe.Plan
+	if err := json.Unmarshal(bits, &p); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Samples[0].Complete || len(p.Samples[0].Records) != 3 || len(p.Blocked) != 1 {
+		t.Fatal("distinct numeric evidence was rounded into the same record")
 	}
 }
 

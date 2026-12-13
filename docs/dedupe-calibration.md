@@ -33,7 +33,7 @@ Treat evidence as private listening history; default output is already gitignore
   identities, and groups near sample edges that may hide additional plays.
 - All original page records are retained, even outside the selected range.
   Page overlap merges canonical full-record equality, never just timestamp/title;
-  identical records within one page retain their multiplicity.
+  identical records retain the maximum multiplicity observed in any page.
 - The next request includes the oldest second again. Coverage requires crossing
   the sample start (or an initially empty response). Stalled same-second pagination,
   budget exhaustion, invalid ordering, or missing full evidence cannot prove
@@ -45,7 +45,9 @@ Treat evidence as private listening history; default output is already gitignore
 - No monthly caches are rewritten by analysis: a small partial sample is not a
   month refresh. Future normal fetches preserve full records in an optional `raw`
   field alongside the existing sync-compatible fields. Legacy cache files remain
-  readable and are used only for discovery.
+  readable and are used only for discovery. Calibration retains malformed records
+  as raw evidence and marks coverage incomplete, without changing normal sync's
+  existing skip behavior for records missing timestamp/title.
 - A handled retrieval error saves incomplete evidence and returns failure.
   A hard kill while fetching/writing can leave a reserved incomplete output file;
   run again with a new filename. This is not a destructive-operation journal.
